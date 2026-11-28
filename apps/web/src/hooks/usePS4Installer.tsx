@@ -1,4 +1,5 @@
 import { Link, Notification } from '@arco-design/web-react';
+import { Ps4PkgCategory } from '@njzy/ps4-pkg-info';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -6,15 +7,35 @@ import { RPILink } from '@/components/WebAlert';
 import {
   cancelApi,
   changeBaseUrl,
+  getTaskIdApi,
   getTaskProgressApi,
   installApi,
   InstallParams,
   InstallType,
   pauseApi,
+  PkgType,
   resumeApi
 } from '@/service/ps4';
 import { FileStat, InstallTask, PS4Host, TaskActionType, TaskStatus } from '@/types';
 import { getInitConfigFromStore, updateConfigStore } from '@/utils';
+
+// The PS4 already has a download task registered for this package
+const DUPLICATE_TASK_ERROR = 0x80990015;
+
+const getPkgSubType = (category?: Ps4PkgCategory) => {
+  switch (category) {
+    case Ps4PkgCategory.GameDigital:
+    case Ps4PkgCategory.Digital:
+      return PkgType.GAME;
+    case Ps4PkgCategory.GameApplicationPatch:
+    case Ps4PkgCategory.ApplicationPatch:
+      return PkgType.PATCH;
+    case Ps4PkgCategory.AdditionalContent:
+      return PkgType.AC;
+    default:
+      return undefined;
+  }
+};
 
 export const usePS4Installer = (fileServerHostId?: string) => {
   const [ps4Hosts, setPs4Hosts] = useState<PS4Host[]>(() => getInitConfigFromStore('ps4Hosts', []));
@@ -37,6 +58,35 @@ export const usePS4Installer = (fileServerHostId?: string) => {
   }, [curSelectPs4HostId, ps4Hosts]);
 
   const navigate = useNavigate();
+
+  // Find the download task the PS4 already has for this package and unregister it.
+  // Returns the removed task id, or undefined if there was nothing safe to remove.
+  const removeStaleTask = async (file: FileStat) => {
+    const contentId = file.paramSfo?.CONTENT_ID;
+    const subType = getPkgSubType(file.paramSfo?.CATEGORY);
+    if (!contentId || subType === undefined) {
+      return undefined;
+    }
+    try {
+      const { data } = await getTaskIdApi(contentId, subType);
+      const taskId: unknown = data?.task_id;
+      if (data?.status !== 'success' || typeof taskId !== 'number' || taskId < 0) {
+        return undefined;
+      }
+      // Never cancel an install this window is still tracking
+      if (installTasks.some(item => item.taskId === taskId && item.status === TaskStatus.INSTALLING)) {
+        return undefined;
+      }
+      const { data: res } = await cancelApi(taskId);
+      if (res.status !== 'success') {
+        return undefined;
+      }
+      setInstallTasks(pre => pre.filter(item => item.taskId !== taskId));
+      return taskId;
+    } catch (err) {
+      return undefined;
+    }
+  };
 
   const handleInstall = async (file: FileStat) => {
     try {
@@ -77,7 +127,19 @@ export const usePS4Installer = (fileServerHostId?: string) => {
         type: InstallType.DIRECT,
         packages: [file.downloadUrl]
       };
-      const { data } = await installApi(params);
+      let { data } = await installApi(params);
+      // @ts-ignore error_code is a number in RPI's response
+      if (data.status === 'fail' && data.error_code === DUPLICATE_TASK_ERROR) {
+        const removedTaskId = await removeStaleTask(file);
+        if (removedTaskId !== undefined) {
+          Notification.info({
+            id: file.basename,
+            title: file.basename,
+            content: `Removed the old download task for this package on the PS4, sending it again`
+          });
+          ({ data } = await installApi(params));
+        }
+      }
       if (data.status === 'fail') {
         // @ts-ignore
         const errorCode = data?.error_code?.toString(16);
