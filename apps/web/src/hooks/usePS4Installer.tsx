@@ -81,9 +81,9 @@ export const usePS4Installer = (fileServerHostId?: string) => {
       if (data.status === 'fail') {
         // @ts-ignore
         const errorCode = data?.error_code?.toString(16);
-        const errorMessage = errorCode?.startsWith('809900')
-          ? `Please check if it is installed`
-          : `Install failed ${errorCode ? ': 0x' + errorCode : ''}`;
+        const errorMessage = `Install failed${errorCode ? ': 0x' + errorCode : ''}${
+          errorCode?.startsWith('809900') ? ' (check if it is already installed)' : ''
+        }`;
         throw new Error(errorMessage);
       }
       if (data.task_id && !installTasks.find(item => item.taskId === data.task_id)) {
@@ -194,15 +194,22 @@ export const usePS4Installer = (fileServerHostId?: string) => {
         });
       }
     };
-    // checkProgress();
-
+    // Schedule the next poll only after the previous one finished, so slow
+    // responses from the PS4 never pile up into concurrent requests.
     let timer: number | undefined = undefined;
 
-    timer = window.setInterval(checkProgress, 3000);
+    const poll = async () => {
+      await checkProgress();
+      if (!didCheckProgressCacncel) {
+        timer = window.setTimeout(poll, 3000);
+      }
+    };
+
+    timer = window.setTimeout(poll, 3000);
 
     return () => {
       didCheckProgressCacncel = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [installTasks]);
 
