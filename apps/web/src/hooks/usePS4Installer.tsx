@@ -81,9 +81,13 @@ export const usePS4Installer = (fileServerHostId?: string) => {
       if (data.status === 'fail') {
         // @ts-ignore
         const errorCode = data?.error_code?.toString(16);
-        const errorMessage = `Install failed${errorCode ? ': 0x' + errorCode : ''}${
-          errorCode?.startsWith('809900') ? ' (check if it is already installed)' : ''
-        }`;
+        const hint =
+          errorCode === '80990088'
+            ? ' (already installed)'
+            : errorCode === '80990015'
+            ? ' (a download task for this package already exists on the PS4, delete it in Notifications > Downloads)'
+            : '';
+        const errorMessage = `Install failed${errorCode ? ': 0x' + errorCode : ''}${hint}`;
         throw new Error(errorMessage);
       }
       if (data.task_id && !installTasks.find(item => item.taskId === data.task_id)) {
