@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosRequestConfig } from 'axios';
 import JSON5 from 'json5';
 
 import { ProgressInfo } from '@/types';
@@ -29,6 +29,27 @@ export const changeBaseUrl = (url: string) => {
   instance.defaults.baseURL = url;
 };
 
+// Remote Pkg Installer on the PS4 handles every connection on its own thread and
+// shares per-endpoint state between them, so overlapping requests (e.g. two
+// progress polls, or a poll racing an install) can crash it. Send one at a time.
+let requestQueue: Promise<unknown> = Promise.resolve();
+
+const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
+  const run = requestQueue.then(fn, fn);
+  requestQueue = run.catch(() => undefined);
+  return run;
+};
+
+const callApi = <T = any>(path: string, data: unknown, config?: AxiosRequestConfig) =>
+  enqueue(() =>
+    isInPS4Browser ? instance.get<T>(path, { ...config, params: { data } }) : instance.post<T>(path, data, config)
+  );
+
+// RPI reads the pkg header from the PC before it answers an install, which can take longer
+// than the default timeout. Giving up early would let the next queued request reach RPI
+// while it is still busy with this one.
+const INSTALL_TIMEOUT = 120000;
+
 export enum InstallType {
   DIRECT = 'direct',
   URL = 'ref_pkg_url'
@@ -54,9 +75,7 @@ type UrlInstallParams = {
 export type InstallParams<T> = T extends InstallType.DIRECT ? DirectInstallParams : UrlInstallParams;
 
 export const checkAppExist = (title_id: string) => {
-  return instance.post('/is_exists', {
-    title_id
-  });
+  return enqueue(() => instance.post('/is_exists', { title_id }));
 };
 
 export type InstallParseResponse = {
@@ -67,56 +86,32 @@ export type InstallParseResponse = {
 };
 
 export const installApi = <T = InstallType>(data: InstallParams<T>) => {
-  if (isInPS4Browser) {
-    return instance.get<InstallParseResponse>('/install', { params: { data } });
-  } else {
-    return instance.post<InstallParseResponse>('/install', data);
-  }
+  return callApi<InstallParseResponse>('/install', data, { timeout: INSTALL_TIMEOUT });
 };
 
 export const unstallGameApi = (title_id: string) => {
   const data = { title_id };
-  if (isInPS4Browser) {
-    return instance.get<InstallParseResponse>('/install', { params: { data } });
-  } else {
-    return instance.post<InstallParseResponse>('/install', data);
-  }
+  return callApi<InstallParseResponse>('/install', data);
 };
 
 export const unstallPatchApi = (title_id: string) => {
   const data = { title_id };
-  if (isInPS4Browser) {
-    return instance.get('/uninstall_patch', { params: { data } });
-  } else {
-    return instance.post('/uninstall_patch', data);
-  }
+  return callApi('/uninstall_patch', data);
 };
 
 export const unstallACApi = (content_id: string) => {
   const data = { content_id };
-  if (isInPS4Browser) {
-    return instance.get('/uninstall_ac', { params: { data } });
-  } else {
-    return instance.post('/uninstall_ac', data);
-  }
+  return callApi('/uninstall_ac', data);
 };
 
 export const unstallThemeApi = (content_id: string) => {
   const data = { content_id };
-  if (isInPS4Browser) {
-    return instance.get('/uninstall_theme', { params: { data } });
-  } else {
-    return instance.post('/uninstall_theme', data);
-  }
+  return callApi('/uninstall_theme', data);
 };
 
 export const getTaskIdApi = (content_id: string, sub_type: PkgType) => {
   const data = { content_id, sub_type };
-  if (isInPS4Browser) {
-    return instance.get('/find_task', { params: { data } });
-  } else {
-    return instance.post('/find_task', data);
-  }
+  return callApi('/find_task', data);
 };
 
 type StatusResponse = {
@@ -128,54 +123,30 @@ export type TaskProgressResponse = ProgressInfo & StatusResponse;
 
 export const getTaskProgressApi = (task_id: number) => {
   const data = { task_id };
-  if (isInPS4Browser) {
-    return instance.get<TaskProgressResponse>('/get_task_progress', { params: { data } });
-  } else {
-    return instance.post<TaskProgressResponse>('/get_task_progress', data);
-  }
+  return callApi<TaskProgressResponse>('/get_task_progress', data);
 };
 
 export const startApi = (task_id: number) => {
   const data = { task_id };
-  if (isInPS4Browser) {
-    return instance.get<StatusResponse>('/start_task', { params: { data } });
-  } else {
-    return instance.post<StatusResponse>('/start_task', data);
-  }
+  return callApi<StatusResponse>('/start_task', data);
 };
 
 export const stopApi = (task_id: number) => {
   const data = { task_id };
-  if (isInPS4Browser) {
-    return instance.get<StatusResponse>('/stop_task', { params: { data } });
-  } else {
-    return instance.post<StatusResponse>('/stop_task', data);
-  }
+  return callApi<StatusResponse>('/stop_task', data);
 };
 
 export const pauseApi = (task_id: number) => {
   const data = { task_id };
-  if (isInPS4Browser) {
-    return instance.get<StatusResponse>('/pause_task', { params: { data } });
-  } else {
-    return instance.post<StatusResponse>('/pause_task', data);
-  }
+  return callApi<StatusResponse>('/pause_task', data);
 };
 
 export const resumeApi = (task_id: number) => {
   const data = { task_id };
-  if (isInPS4Browser) {
-    return instance.get<StatusResponse>('/resume_task', { params: { data } });
-  } else {
-    return instance.post<StatusResponse>('/resume_task', data);
-  }
+  return callApi<StatusResponse>('/resume_task', data);
 };
 
 export const cancelApi = (task_id: number) => {
   const data = { task_id };
-  if (isInPS4Browser) {
-    return instance.get<StatusResponse>('/unregister_task', { params: { data } });
-  } else {
-    return instance.post<StatusResponse>('/unregister_task', data);
-  }
+  return callApi<StatusResponse>('/unregister_task', data);
 };

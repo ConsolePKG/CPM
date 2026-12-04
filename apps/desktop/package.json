@@ -1,7 +1,7 @@
 {
   "name": "desktop",
   "private": true,
-  "version": "1.0.0-beta.8",
+  "version": "1.0.0-beta.10",
   "productName": "PS4RPS",
   "description": "Remote pkg sender for PS4",
   "author": "njzy <njzydark@gmail.com>",
@@ -35,7 +35,7 @@
   "devDependencies": {
     "@njzy/ps4-pkg-info": "workspace:^0.1.0",
     "axios": "^1.2.1",
-    "common": "workspace:^1.0.0-beta.8",
+    "common": "workspace:^1.0.0-beta.10",
     "content-disposition": "^0.5.4",
     "cross-env": "^7.0.3",
     "dotenv": "^16.0.3",

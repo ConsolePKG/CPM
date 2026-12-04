@@ -1,5 +1,23 @@
 # common
 
+## 1.0.0-beta.10
+
+### Patch Changes
+
+- Release new beta version
+
+  - fix: give install requests a 2 minute timeout, so a slow install no longer lets the next request reach the PS4 while it is still busy
+
+## 1.0.0-beta.9
+
+### Patch Changes
+
+- Release new beta version
+
+  - fix: send one request at a time to the PS4, so Remote Pkg Installer no longer crashes on the second install
+  - fix: show the right hint for each install error code (0x80990088 already installed, 0x80990015 download task already exists)
+  - feat: remove a stale PS4 download task and retry the install automatically on 0x80990015
+
 ## 1.0.0-beta.8
 
 ### Patch Changes
