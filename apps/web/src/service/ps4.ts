@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosRequestConfig } from 'axios';
 import JSON5 from 'json5';
 
 import { ProgressInfo } from '@/types';
@@ -40,8 +40,15 @@ const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   return run;
 };
 
-const callApi = <T = any>(path: string, data: unknown) =>
-  enqueue(() => (isInPS4Browser ? instance.get<T>(path, { params: { data } }) : instance.post<T>(path, data)));
+const callApi = <T = any>(path: string, data: unknown, config?: AxiosRequestConfig) =>
+  enqueue(() =>
+    isInPS4Browser ? instance.get<T>(path, { ...config, params: { data } }) : instance.post<T>(path, data, config)
+  );
+
+// RPI reads the pkg header from the PC before it answers an install, which can take longer
+// than the default timeout. Giving up early would let the next queued request reach RPI
+// while it is still busy with this one.
+const INSTALL_TIMEOUT = 120000;
 
 export enum InstallType {
   DIRECT = 'direct',
@@ -79,7 +86,7 @@ export type InstallParseResponse = {
 };
 
 export const installApi = <T = InstallType>(data: InstallParams<T>) => {
-  return callApi<InstallParseResponse>('/install', data);
+  return callApi<InstallParseResponse>('/install', data, { timeout: INSTALL_TIMEOUT });
 };
 
 export const unstallGameApi = (title_id: string) => {
